@@ -186,9 +186,30 @@ The application requires:
 
 ## AI Development Tool Experience
 
-Code0 was attempted as part of the assessment workflow. However, provider connection and usage quota issues prevented completing meaningful Code0-assisted development activities.
 
-The application was implemented, reviewed, and tested independently. No Code0-generated code or completed Code0 tasks are claimed.
+Code0 (AI-powered development tool) was used during the development of TaskFlow to assist with backend implementation and frontend development.
+
+### Code0-Assisted Development Activities
+
+1. **Backend Server Development:** Used Code0 to generate the Node.js and Express.js backend structure and server implementation.
+
+2. **MongoDB Integration:** Used Code0 to assist with MongoDB Atlas connectivity and Mongoose database configuration.
+
+3. **Task Model and REST APIs:** Used Code0 to develop the Task model and REST API endpoints for creating, retrieving, updating, and deleting tasks.
+
+4. **Frontend Development:** Used Code0 to assist in developing React frontend components and implementing part of the task management interface.
+
+### Independent Review and Verification
+
+- Reviewed the generated code and made necessary corrections.
+- Verified MongoDB Atlas connectivity.
+- Tested API responses using the browser.
+- Tested task creation, editing, status updates, filtering, and deletion.
+- Verified the frontend production build.
+
+### Final Outcome
+
+Code0 accelerated backend development and assisted with frontend implementation. The generated code was integrated into the application, reviewed, corrected where necessary, and tested independently.
 
 ## Known Limitations
 
