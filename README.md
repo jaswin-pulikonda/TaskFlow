@@ -41,7 +41,7 @@ TaskFlow is a simple and responsive task management application built using the 
 ### 1. Clone the repository
 
 ```bash
-git clone YOUR_REPOSITORY_URL
+git clone https://github.com/jaswin-pulikonda/TaskFlow.git
 cd TaskFlow
 ```
 
