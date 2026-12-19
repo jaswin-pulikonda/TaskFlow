@@ -1,51 +1,72 @@
-// ---------------------------------------------------------------
-// server.js — the entry point of the TaskFlow backend.
-// It starts an Express web server, connects to MongoDB Atlas,
-// and hands requests that start with /api/tasks to our routes.
-// ---------------------------------------------------------------
 
-// 1. Load environment variables (MONGO_URI, PORT) from the .env file.
-//    This must run BEFORE we read process.env anywhere else.
 require("dotenv").config();
 
-// 2. Import the pieces we need.
-const express = require("express"); // the web server framework
-const cors = require("cors");       // allows requests from other origins (e.g. the React app)
-const connectDB = require("./config/db"); // our MongoDB connection helper
+const express = require("express");
+const cors = require("cors");
 
-// 3. Import the task routes.
+const connectDB = require("./config/db");
 const taskRoutes = require("./routes/taskRoutes");
 
-// 4. Create the Express app.
 const app = express();
 
-// 5. Middleware: teach Express to understand JSON request bodies...
-app.use(express.json());
-
-//    ...and to allow cross-origin requests (the React dev server).
+// Middleware
 app.use(cors());
+app.use(express.json({ limit: "10kb" }));
 
-// 6. Routes: any request to /api/tasks... goes to taskRoutes.
-app.use("/api/tasks", taskRoutes);
-
-// 7. A health check route so you can see the server is alive
-//    by visiting http://localhost:5000/ in a browser.
+// Health check
 app.get("/", (req, res) => {
-  res.json({ message: "TaskFlow API is running" });
+  res.status(200).json({
+    message: "TaskFlow API is running",
+  });
 });
 
-// 8. Start the server only after the database is connected.
+// Task routes
+app.use("/api/tasks", taskRoutes);
+
+// Handle unknown API routes
+app.use("/api", (req, res) => {
+  res.status(404).json({
+    message: "API route not found.",
+  });
+});
+
+// Handle unknown routes
+app.use((req, res) => {
+  res.status(404).json({
+    message: "Route not found.",
+  });
+});
+
+// Central error handler
+app.use((err, req, res, next) => {
+  if (res.headersSent) {
+    return next(err);
+  }
+
+  if (err.type === "entity.parse.failed") {
+    return res.status(400).json({
+      message: "Invalid JSON request body.",
+    });
+  }
+
+  console.error("Server error:", err.message);
+
+  res.status(500).json({
+    message: "Internal server error.",
+  });
+});
+
 const PORT = process.env.PORT || 5000;
 
+// Connect to MongoDB before starting the server
 connectDB()
   .then(() => {
     app.listen(PORT, () => {
-      console.log(`✅ Server running on http://localhost:${PORT}`);
-      console.log(`✅ Connected to MongoDB Atlas`);
+      console.log(`TaskFlow API running on port ${PORT}`);
+      console.log("MongoDB Atlas connection established.");
     });
   })
-  .catch((err) => {
-    console.error("❌ Failed to connect to MongoDB:", err.message);
-    // Exit with a failure code so you notice immediately.
+  .catch((error) => {
+    console.error("Failed to start server:", error.message);
     process.exit(1);
   });

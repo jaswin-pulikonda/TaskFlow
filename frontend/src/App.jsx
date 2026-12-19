@@ -10,6 +10,8 @@ import {
 function App() {
   const [tasks, setTasks] = useState([])
   const [loading, setLoading] = useState(true)
+  const [submitting, setSubmitting] = useState(false)
+  const [actionId, setActionId] = useState(null)
   const [error, setError] = useState('')
   const [editingId, setEditingId] = useState(null)
 
@@ -28,16 +30,17 @@ function App() {
 
   const [form, setForm] = useState(emptyForm)
 
-  async function loadTasks() {
+  async function loadTasks(showLoading = true) {
     try {
-      setLoading(true)
+      if (showLoading) setLoading(true)
+
       setError('')
       const data = await fetchTasks()
       setTasks(data)
     } catch (err) {
-      setError('Unable to load tasks. Please check the backend server.')
+      setError(err.message || 'Unable to load tasks.')
     } finally {
-      setLoading(false)
+      if (showLoading) setLoading(false)
     }
   }
 
@@ -47,37 +50,59 @@ function App() {
 
   function handleChange(e) {
     const { name, value } = e.target
-    setForm({ ...form, [name]: value })
+    setForm((previous) => ({
+      ...previous,
+      [name]: value,
+    }))
   }
 
   async function handleSubmit(e) {
     e.preventDefault()
 
-    if (!form.title.trim()) {
+    if (submitting) return
+
+    const title = form.title.trim()
+    const description = form.description.trim()
+
+    if (!title) {
       setError('Please enter a task title.')
       return
     }
 
+    if (title.length > 100) {
+      setError('Task title cannot exceed 100 characters.')
+      return
+    }
+
+    if (description.length > 500) {
+      setError('Description cannot exceed 500 characters.')
+      return
+    }
+
     try {
+      setSubmitting(true)
       setError('')
 
       const taskData = {
         ...form,
-        title: form.title.trim(),
+        title,
+        description,
         dueDate: form.dueDate || null,
       }
 
       if (editingId) {
         await updateTask(editingId, taskData)
-        setEditingId(null)
       } else {
         await createTask(taskData)
       }
 
+      setEditingId(null)
       setForm(emptyForm)
-      await loadTasks()
+      await loadTasks(false)
     } catch (err) {
-      setError('Unable to save task. Please try again.')
+      setError(err.message || 'Unable to save task. Please try again.')
+    } finally {
+      setSubmitting(false)
     }
   }
 
@@ -94,6 +119,8 @@ function App() {
         : '',
     })
 
+    setError('')
+
     document.getElementById('create-task')?.scrollIntoView({
       behavior: 'smooth',
       block: 'start',
@@ -101,29 +128,41 @@ function App() {
   }
 
   async function handleDelete(id) {
+    if (actionId || submitting) return
+
     if (!window.confirm('Are you sure you want to delete this task?')) {
       return
     }
 
     try {
+      setActionId(id)
       setError('')
+
       await deleteTask(id)
-      await loadTasks()
+      await loadTasks(false)
     } catch (err) {
-      setError('Unable to delete task.')
+      setError(err.message || 'Unable to delete task.')
+    } finally {
+      setActionId(null)
     }
   }
 
   async function toggleStatus(task) {
+    if (actionId || submitting) return
+
     const newStatus =
       task.status === 'completed' ? 'pending' : 'completed'
 
     try {
+      setActionId(task._id)
       setError('')
+
       await updateTask(task._id, { status: newStatus })
-      await loadTasks()
+      await loadTasks(false)
     } catch (err) {
-      setError('Unable to update task status.')
+      setError(err.message || 'Unable to update task status.')
+    } finally {
+      setActionId(null)
     }
   }
 
@@ -313,6 +352,7 @@ function App() {
                 placeholder="e.g. Complete project report"
                 value={form.title}
                 onChange={handleChange}
+                maxLength={100}
                 required
               />
 
@@ -324,6 +364,7 @@ function App() {
                 rows="4"
                 value={form.description}
                 onChange={handleChange}
+                maxLength={500}
               />
 
               <div className="modern-form-row">
@@ -353,11 +394,19 @@ function App() {
                 </div>
               </div>
 
-              {error && <p className="error-message">{error}</p>}
+              {error && <p className="error-message" role="alert">{error}</p>}
 
               <div className="modern-form-actions">
-                <button type="submit" className="submit-button">
-                  {editingId ? 'Save Changes' : '＋ Create Task'}
+                <button
+                  type="submit"
+                  className="submit-button"
+                  disabled={submitting}
+                >
+                  {submitting
+                    ? 'Saving...'
+                    : editingId
+                      ? 'Save Changes'
+                      : '＋ Create Task'}
                 </button>
 
                 {editingId && (
@@ -365,6 +414,7 @@ function App() {
                     type="button"
                     className="cancel-button"
                     onClick={cancelEdit}
+                    disabled={submitting}
                   >
                     Cancel
                   </button>
@@ -461,8 +511,8 @@ function App() {
                             {task.status}
                           </span>
 
-                          <span className={`modern-badge ${task.priority.toLowerCase()}`}>
-                            {task.priority} priority
+                          <span className={`modern-badge ${(task.priority || 'Medium').toLowerCase()}`}>
+                            {task.priority || 'Medium'} priority
                           </span>
 
                           {task.dueDate && (
@@ -479,14 +529,20 @@ function App() {
                         type="button"
                         className="complete-action"
                         onClick={() => toggleStatus(task)}
+                        disabled={actionId !== null || submitting}
                       >
-                        {task.status === 'completed' ? 'Reopen' : '✓ Complete'}
+                        {actionId === task._id
+                          ? 'Updating...'
+                          : task.status === 'completed'
+                            ? 'Reopen'
+                            : '✓ Complete'}
                       </button>
 
                       <button
                         type="button"
                         className="edit-action"
                         onClick={() => handleEdit(task)}
+                        disabled={actionId !== null || submitting}
                       >
                         Edit
                       </button>
@@ -495,8 +551,9 @@ function App() {
                         type="button"
                         className="delete-action"
                         onClick={() => handleDelete(task._id)}
+                        disabled={actionId !== null || submitting}
                       >
-                        Delete
+                        {actionId === task._id ? 'Deleting...' : 'Delete'}
                       </button>
                     </div>
                   </article>

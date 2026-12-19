@@ -1,113 +1,243 @@
-// ---------------------------------------------------------------
-// routes/taskRoutes.js — the TaskFlow REST API endpoints.
-// Each URL does one thing: create, read, update, or delete tasks.
-// ---------------------------------------------------------------
 
 const express = require("express");
+const mongoose = require("mongoose");
 const Task = require("../models/Task");
 
 const router = express.Router();
 
-// ---------------------------------------------------------------
-// GET /api/tasks
-// Returns all tasks, optionally filtered by status and/or priority.
-// Example: /api/tasks?status=pending&priority=High
-// ---------------------------------------------------------------
+const allowedPriorities = ["High", "Medium", "Low"];
+const allowedStatuses = ["pending", "completed"];
+
+const validateTaskData = (data, isUpdate = false) => {
+  const errors = [];
+
+  if (!isUpdate || Object.prototype.hasOwnProperty.call(data, "title")) {
+    if (typeof data.title !== "string" || !data.title.trim()) {
+      errors.push("Title is required and cannot be empty.");
+    }
+  }
+
+  if (
+    data.priority !== undefined &&
+    !allowedPriorities.includes(data.priority)
+  ) {
+    errors.push("Priority must be High, Medium, or Low.");
+  }
+
+  if (
+    data.status !== undefined &&
+    !allowedStatuses.includes(data.status)
+  ) {
+    errors.push("Status must be pending or completed.");
+  }
+
+  if (
+    data.description !== undefined &&
+    typeof data.description !== "string"
+  ) {
+    errors.push("Description must be a string.");
+  }
+
+  if (
+    data.dueDate !== undefined &&
+    data.dueDate !== null &&
+    (typeof data.dueDate !== "string" ||
+      Number.isNaN(Date.parse(data.dueDate)))
+  ) {
+    errors.push("Please provide a valid due date.");
+  }
+
+  return errors;
+};
+
+const getAllowedFields = (data) => {
+  const allowedFields = ["title", "description", "priority", "status", "dueDate"];
+  const filteredData = {};
+
+  allowedFields.forEach((field) => {
+    if (Object.prototype.hasOwnProperty.call(data, field)) {
+      filteredData[field] = data[field];
+    }
+  });
+
+  return filteredData;
+};
+
+// GET all tasks with optional filters
 router.get("/", async (req, res) => {
   try {
+    const { status, priority } = req.query;
     const filters = {};
 
-    // If the client sent ?status=pending, only return pending tasks.
-    if (req.query.status) {
-      filters.status = req.query.status;
+    if (status !== undefined) {
+      if (!allowedStatuses.includes(status)) {
+        return res.status(400).json({
+          message: "Invalid status filter.",
+        });
+      }
+      filters.status = status;
     }
 
-    // If the client sent ?priority=High, only return high-priority tasks.
-    if (req.query.priority) {
-      filters.priority = req.query.priority;
+    if (priority !== undefined) {
+      if (!allowedPriorities.includes(priority)) {
+        return res.status(400).json({
+          message: "Invalid priority filter.",
+        });
+      }
+      filters.priority = priority;
     }
 
-    // newest tasks first
     const tasks = await Task.find(filters).sort({ createdAt: -1 });
 
-    res.json(tasks);
+    res.status(200).json(tasks);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({
+      message: "Unable to fetch tasks.",
+    });
   }
 });
 
-// ---------------------------------------------------------------
-// GET /api/tasks/:id
-// Returns a single task by its ID.
-// ---------------------------------------------------------------
+// GET a single task
 router.get("/:id", async (req, res) => {
   try {
-    const task = await Task.findById(req.params.id);
+    const { id } = req.params;
 
-    if (!task) {
-      return res.status(404).json({ error: "Task not found" });
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Invalid task ID.",
+      });
     }
 
-    res.json(task);
+    const task = await Task.findById(id);
+
+    if (!task) {
+      return res.status(404).json({
+        message: "Task not found.",
+      });
+    }
+
+    res.status(200).json(task);
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({
+      message: "Unable to fetch task.",
+    });
   }
 });
 
-// ---------------------------------------------------------------
-// POST /api/tasks
-// Creates a new task.
-// Body example: { "title": "Buy milk", "priority": "High" }
-// ---------------------------------------------------------------
+// CREATE a new task
 router.post("/", async (req, res) => {
   try {
-    const task = new Task(req.body);
+    const errors = validateTaskData(req.body);
+
+    if (errors.length > 0) {
+      return res.status(400).json({
+        message: errors[0],
+        errors,
+      });
+    }
+
+    const taskData = getAllowedFields(req.body);
+    const task = new Task(taskData);
+
     await task.save();
-    // 201 = Created
+
     res.status(201).json(task);
   } catch (error) {
-    // 400 = Bad Request (e.g. title is missing)
-    res.status(400).json({ error: error.message });
+    if (error.name === "ValidationError") {
+      return res.status(400).json({
+        message: "Task validation failed.",
+      });
+    }
+
+    res.status(500).json({
+      message: "Unable to create task.",
+    });
   }
 });
 
-// ---------------------------------------------------------------
-// PUT /api/tasks/:id
-// Updates an existing task (also used for the complete/pending toggle).
-// Body can contain any fields you want to change.
-// ---------------------------------------------------------------
+// UPDATE a task
 router.put("/:id", async (req, res) => {
   try {
-    const task = await Task.findByIdAndUpdate(req.params.id, req.body, {
-      new: true,        // return the updated document, not the old one
-      runValidators: true, // re-check schema rules on update
-    });
+    const { id } = req.params;
 
-    if (!task) {
-      return res.status(404).json({ error: "Task not found" });
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Invalid task ID.",
+      });
     }
 
-    res.json(task);
+    const errors = validateTaskData(req.body, true);
+
+    if (errors.length > 0) {
+      return res.status(400).json({
+        message: errors[0],
+        errors,
+      });
+    }
+
+    const taskData = getAllowedFields(req.body);
+
+    if (Object.keys(taskData).length === 0) {
+      return res.status(400).json({
+        message: "No valid fields provided for update.",
+      });
+    }
+
+    const updatedTask = await Task.findByIdAndUpdate(
+      id,
+      taskData,
+      {
+        new: true,
+        runValidators: true,
+      }
+    );
+
+    if (!updatedTask) {
+      return res.status(404).json({
+        message: "Task not found.",
+      });
+    }
+
+    res.status(200).json(updatedTask);
   } catch (error) {
-    res.status(400).json({ error: error.message });
+    if (error.name === "ValidationError" || error.name === "CastError") {
+      return res.status(400).json({
+        message: "Invalid task data.",
+      });
+    }
+
+    res.status(500).json({
+      message: "Unable to update task.",
+    });
   }
 });
 
-// ---------------------------------------------------------------
-// DELETE /api/tasks/:id
-// Deletes a task permanently.
-// ---------------------------------------------------------------
+// DELETE a task
 router.delete("/:id", async (req, res) => {
   try {
-    const task = await Task.findByIdAndDelete(req.params.id);
+    const { id } = req.params;
 
-    if (!task) {
-      return res.status(404).json({ error: "Task not found" });
+    if (!mongoose.isValidObjectId(id)) {
+      return res.status(400).json({
+        message: "Invalid task ID.",
+      });
     }
 
-    res.json({ message: "Task deleted successfully" });
+    const deletedTask = await Task.findByIdAndDelete(id);
+
+    if (!deletedTask) {
+      return res.status(404).json({
+        message: "Task not found.",
+      });
+    }
+
+    res.status(200).json({
+      message: "Task deleted successfully.",
+    });
   } catch (error) {
-    res.status(500).json({ error: error.message });
+    res.status(500).json({
+      message: "Unable to delete task.",
+    });
   }
 });
 
